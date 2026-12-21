@@ -94,6 +94,42 @@ template<bool info> static Value query(int argc,Args a){
     double changes=tag.rfind("SELECT",0)==0?0:atof(PQcmdTuples(r));
     return info?resultInfo(names,out,changes):out;
 }
+static Value exportCsv(int,Args a){
+    auto db=dbs.get(a[0]).get();
+    Params params(a[2]);
+    Csv file(str(a[3]));
+    auto sql=selectOnly(a);
+    if(!PQsendQueryParams(db,sql.c_str(),params.values.size(),nullptr,params.values.data(),nullptr,nullptr,0))
+        throw runtime_error(PQerrorMessage(db));
+    double count=0;
+    bool header=false,complete=false;
+    try {
+        check(PQsetSingleRowMode(db)==1,"単一行取得モードに移行できません");
+        while(auto raw=PQgetResult(db)){
+            Result row(raw,PQclear);
+            auto status=PQresultStatus(raw);
+            if(status!=PGRES_SINGLE_TUPLE && status!=PGRES_TUPLES_OK)
+                throw runtime_error(PQresultErrorMessage(raw));
+            int cols=PQnfields(raw);
+            if(!header){
+                for(int j=0;j<cols;j++) file.field(PQfname(raw,j));
+                file.endRow();
+                header=true;
+            }
+            if(status==PGRES_TUPLES_OK){complete=true;continue;}
+            for(int j=0;j<cols;j++) file.field(PQgetisnull(raw,0,j)?nullptr:PQgetvalue(raw,0,j));
+            file.endRow();
+            count++;
+        }
+    } catch(...){
+        // 失敗時も次のSQLを送れる状態に戻す。
+        while(auto pending=PQgetResult(db)) PQclear(pending);
+        throw;
+    }
+    check(complete,"検索結果が途中で終了しました");
+    file.finish();
+    return hajimu_number(count);
+}
 static Value many(int,Args a){
     auto db=dbs.get(a[0]).get();
     string sql=str(a[1]);
