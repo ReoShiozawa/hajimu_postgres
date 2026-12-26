@@ -77,7 +77,7 @@ template<bool info> static Value query(int argc,Args a){
     // Validate the unwrapped input as ONE PostgreSQL statement before nesting
     // it for pagination. The server understands quotes, comments, and dollar
     // strings; raw character searches cannot distinguish data from SQL.
-    if(argc==5) checked(db,PQprepare(db,"",str(a[1]).c_str(),int(params.values.size()),nullptr));
+    if(argc==5 && str(a[1]).find(';')!=string::npos) checked(db,PQprepare(db,"",str(a[1]).c_str(),int(params.values.size()),nullptr));
     auto r=PQexecParams(db,sql.c_str(),params.values.size(),nullptr,params.values.data(),nullptr,nullptr,0);
     check(r,PQerrorMessage(db));
     auto status=PQresultStatus(r);

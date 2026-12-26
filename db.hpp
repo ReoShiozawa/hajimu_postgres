@@ -51,8 +51,41 @@ public:
         temp.clear();
     }
 };
+// Fast, conservative preflight: literal semicolons are fine; a command
+// delimiter is never needed for the nested/page or CSV APIs. For atypical
+// escaping/comment syntax use parameters instead of guessing a SQL dialect.
+static bool semicolonsAreLiteral(const string& sql) {
+    if(sql.find(';')==string::npos) return true;
+    if(sql.find('\\')!=string::npos) return false;
+    for(size_t i=0;i<sql.size();){
+        char c=sql[i++];
+        if(c==';') return false;
+        if(c=='\'' || c=='"'){
+            bool closed=false;
+            while(i<sql.size()){
+                if(sql[i++]!=c) continue;
+                if(i<sql.size() && sql[i]==c){++i;continue;}
+                closed=true;break;
+            }
+            if(!closed) return false;
+        } else if(c=='$' && (i==1 || (!isalnum((unsigned char)sql[i-2]) && sql[i-2]!='_' && sql[i-2]!='$' && (unsigned char)sql[i-2]<128))){
+            size_t start=i-1, tag=i;
+            if(i<sql.size() && (isalpha((unsigned char)sql[i]) || sql[i]=='_')){
+                while(i<sql.size() && (isalnum((unsigned char)sql[i]) || sql[i]=='_')) ++i;
+            }
+            if(i<sql.size() && sql[i]=='$'){
+                string marker=sql.substr(start,++i-start);
+                auto end=sql.find(marker,i);
+                if(end==string::npos) return false;
+                i=end+marker.size();
+            } else i=tag;
+        } else if(i<sql.size() && ((c=='-' && sql[i]=='-') || (c=='/' && sql[i]=='*'))) return false;
+    }
+    return true;
+}
 static string selectOnly(Args a){
     string sql=str(a[1]);
+    check(semicolonsAreLiteral(sql),"SELECTは1文ずつ指定してください");
     auto pos=sql.find_first_not_of(" \t\r\n");
     check(pos!=string::npos && sql.size()-pos>=6, "SELECT文を指定してください");
     string verb=sql.substr(pos,6);
