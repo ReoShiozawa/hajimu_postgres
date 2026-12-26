@@ -1,43 +1,82 @@
-# hajimu_postgres 0.3.1
+# hajimu_postgres
 
-PostgreSQLの接続・SQL実行
+PostgreSQL client for Hajimu · [v0.3.2](https://github.com/ReoShiozawa/hajimu_postgres/releases/tag/v0.3.2) · [API](#api) · [技術資料](docs/usage.md) · [変更履歴](CHANGELOG.md)
 
-Build: `make` (C++17). Linux: `libpq-dev postgresql`. Windows: MSYS2 UCRT64 `mingw-w64-ucrt-x86_64-postgresql`.
+libpqを通じてPostgreSQLへ接続し、パラメーター付きSQLやページ単位の読み取りを実行します。
 
-macOS: libpq (pg_config)。依存ライブラリは実行時も必要です。
+## 導入
 
-失敗時は直後に エラー/last_error() で確認。単一スレッド向け。
+[はじむ](https://github.com/ReoShiozawa/hajimu) v1.5.2 と最新の署名付き公式レジストリで確認しています。対象は macOS arm64、Ubuntu 24.04 x64、Windows x64 です。
 
-| 名前 | 基本API | 制約 |
+```sh
+# 新しいディレクトリでのみ初期化
+hajimu pkg init
+hajimu pkg add hajimu_postgres
+hajimu pkg audit
+```
+
+既存プロジェクトは初期化せず、更新時は `hajimu pkg update hajimu_postgres` を実行します。名前が見つからない場合は[公式一覧の更新と実行環境の準備](https://github.com/ReoShiozawa/hajimu/blob/main/docs/PACKAGE_MANAGEMENT_V2.md)を確認してください。
+
+| macOS | Ubuntu 24.04 | Windows・MSYS2 UCRT64 |
 |---|---|---|
-| postgres | 接続/connect(conninfo)、実行/query、閉じる/close | libpq、pg_config。$1 等で値を指定。通常のqueryはNULL以外は文字列。COPY非対応 |
+| `brew install libpq` | `apt install libpq-dev postgresql` | `pacman -S --needed mingw-w64-ucrt-x86_64-postgresql` |
+
+ソースビルド用の開発ファイルも含みます。WindowsではUCRT64のbinをPATHに含めてください。
+
+## 最初のプログラム
+
+接続可能なサーバーと PGHOST、PGDATABASE、PGUSER が必要です。パスワードはコードに書かず、libpqのパスワードファイルを利用します。通常の query は NULL 以外を文字列で返します。
+
+[examples/quickstart.jp](examples/quickstart.jp) をプロジェクト直下で `hajimu quickstart.jp` として実行します。
+
+```jp
+取り込む "hajimu_postgres" として P
+変数 db = P["接続"]("connect_timeout=5")
+if is_null(db):
+    throw P["エラー"]()
+end
+変数 rows = P["実行"](db, "SELECT $1::integer + 1", [41])
+表示(rows[0][0])
+P["閉じる"](db)
+```
+
+出力例：
+
+```text
+42
+```
 
 ## API
 
+日本語名と英語名は同じ関数です。引数の順序も共通です。
 
-- CSV出力/export_csv(db, sql, params, path) はSELECTの結果をUTF-8 CSVに逐次保存し、ヘッダーを除く行数を返す。NULLは引用符なしの空欄。既存ファイルを置換するため、出力先にDB本体や他の重要ファイルを指定しない。表計算ソフトで数式として解釈されうる入力は事前に処理する。
-- v1.5.1の実行系では配列を何万回も返すループでメモリ使用量が増える場合がある。大量出力にはCSV出力を使い、集計にはSQL側のGROUP BY等を推奨。
+| 日本語 | 英語と引数 |
+|---|---|
+| `接続` | `connect(conninfo)` |
+| `CSV出力` | `export_csv(db, sql, params, path)` |
+| `開始` | `begin(db)` |
+| `確定` | `commit(db)` |
+| `取消` | `rollback(db)` |
+| `ページ取得` | `page(db, sql, params, limit, offset)` |
+| `詳細ページ` | `page_info(db, sql, params, limit, offset)` |
+| `実行` | `query(db, sql, params)` |
+| `詳細実行` | `query_info(db, sql, params)` |
+| `一括実行` | `execute_many(db, sql, rows)` |
+| `待機時間` | `timeout(db, ms)` |
+| `閉じる` | `close(db)` |
+| `エラー` | `last_error()` |
 
-- ページ取得/page(db, sql, params, 件数, オフセット) と 詳細ページ/page_info(...) は SELECT の取得範囲をDB側で制限する。件数は1〜10000、オフセットは0始まり。末尾にセミコロンを付けない。一意なORDER BYを指定すること。巨大な表では WHERE id > $1 ORDER BY id とオフセット0で前回最後のIDから読み進める。複数ページで一貫した結果が必要なら適切な分離レベルのトランザクションを使用する。
-- 通常のqueryは件数制限なし。pageも1行のサイズは制限しない。SQLはアプリケーションで管理し、外部の値は必ずパラメータに渡す。
+失敗時は次の操作の前に `P["エラー"]()` を確認してください。通常の戻り値が偽、空配列、0の場合と区別できます。制限とデータ形式は[技術資料](docs/usage.md)を参照してください。
 
-- 開始/begin(db)、確定/commit(db)、取消/rollback(db) は成功時に真。二重開始・未開始での確定は失敗。PostgreSQLでSQLエラーが起きたら必ず取消してから再使用する。
-- 詳細実行/query_info(db, sql, params) は [列名配列, 行配列, 更新件数]。SELECTの更新件数は0。重複した列名も順番を保持する。
-- PostgreSQLの詳細実行はbool・int2/4/8・float4/8を基本型で返す。NUMERIC、日時、非有限値、絶対値が2の53乗以上の整数は文字列。通常の実行は従来どおり文字列とnull。
-- 一括実行/execute_many(db, sql, 行配列) は1回準備した文を再利用。INSERT/UPDATE/DELETEのみ、RETURNINGなし。成功時は合計更新件数。途中失敗時は全件取消を試み、エラーに行番号を付ける。既存トランザクション内では拒否。通信切断で確定の成否が不明な場合、再送前にDBを確認する。
-- 待機時間/timeout(db, ミリ秒) は0〜3600000。SQLiteはロック待機（初期3000、0で待機なし）、PostgreSQLはstatement_timeout（0で無制限）。接続時の上限は接続文字列で connect_timeout=5 のように秒単位で指定。
-- バイナリはパラメータ1個を0〜255の整数配列にする。例：[[0,128,255]]。SQLiteはBLOBで保存し取得時は "0080ff"。PostgreSQLは $1::bytea として渡し、出力はサーバーのbytea_output設定に従う。桁数の多い数値や金額は文字列で渡す。
-- ページ取得とCSV出力はPostgreSQLが解釈する単一SELECTを受け付けます。文字列中のセミコロンや `SELECT(1)` は利用できます。複数のSQL文を一度に実行することはできません。
+## 開発とテスト
 
-```jp
-取り込む "./hajimu_postgres.hjp" として DB
-変数 d = DB["接続"]("dbname=postgres connect_timeout=5")
-DB["開始"](d)
-変数 行一覧 = DB["詳細実行"](d, "SELECT $1::integer + 1 AS result", [41])
-表示(行一覧[1][0][0])
-DB["取消"](d)
-DB["閉じる"](d)
+C++17、make、Python 3を使います。リポジトリ直下で実行してください。 テスト専用のPostgreSQLを起動し、PGHOST、PGDATABASE、PGUSERを設定してください。本番データベースでは実行しないでください。
+
+```sh
+# Homebrew の場合: export PATH="$(brew --prefix libpq)/bin:$PATH"
+make
+python3 stress.py postgres /path/to/nihongo
 ```
 
-上記は正常系の最小例。実際のアプリでは各操作直後に DB["エラー"]() を確認し、エラー内容を保存してから取消・切断する。
+修正PRには、変更前に失敗して変更後に成功する最小の例を添えてください。[不具合報告](https://github.com/ReoShiozawa/hajimu_postgres/issues/new)にはOS、はじむとパッケージの版、期待結果、実際の出力を記載し、認証情報や個人データは除いてください。
 

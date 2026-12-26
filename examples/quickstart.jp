@@ -1,0 +1,8 @@
+取り込む "hajimu_postgres" として P
+変数 db = P["接続"]("connect_timeout=5")
+if is_null(db):
+    throw P["エラー"]()
+end
+変数 rows = P["実行"](db, "SELECT $1::integer + 1", [41])
+表示(rows[0][0])
+P["閉じる"](db)
