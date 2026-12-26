@@ -52,11 +52,15 @@ public:
     }
 };
 static string selectOnly(Args a){
-    string sql=str(a[1]),verb;
-    istringstream input(sql);
-    input>>verb;
+    string sql=str(a[1]);
+    auto pos=sql.find_first_not_of(" \t\r\n");
+    check(pos!=string::npos && sql.size()-pos>=6, "SELECT文を指定してください");
+    string verb=sql.substr(pos,6);
     for(char& c:verb) c=char(toupper((unsigned char)c));
-    check(verb=="SELECT" && sql.find(';')==string::npos,"セミコロンなしのSELECTを指定してください");
+    auto end=pos+6;
+    check(verb=="SELECT" && (end==sql.size() ||
+          (!isalnum((unsigned char)sql[end]) && sql[end]!='_' && sql[end]!='$' && (unsigned char)sql[end]<128)),
+          "SELECT文を指定してください");
     return sql;
 }
 

@@ -1,4 +1,4 @@
-# hajimu_postgres 0.3.0
+# hajimu_postgres 0.3.1
 
 PostgreSQLの接続・SQL実行
 
@@ -15,10 +15,10 @@ macOS: libpq (pg_config)。依存ライブラリは実行時も必要です。
 ## API
 
 
-- CSV出力/export_csv(db, sql, params, path) はSELECTの結果をUTF-8 CSVに逐次保存し、ヘッダーを除く行数を返す。NULLは引用符なしの空欄。SQLiteのBLOBはhex()で変換する。既存ファイルを置換するため、出力先にDB本体や他の重要ファイルを指定しない。表計算ソフトで数式として解釈されうる入力は事前に処理する。
+- CSV出力/export_csv(db, sql, params, path) はSELECTの結果をUTF-8 CSVに逐次保存し、ヘッダーを除く行数を返す。NULLは引用符なしの空欄。既存ファイルを置換するため、出力先にDB本体や他の重要ファイルを指定しない。表計算ソフトで数式として解釈されうる入力は事前に処理する。
 - v1.5.1の実行系では配列を何万回も返すループでメモリ使用量が増える場合がある。大量出力にはCSV出力を使い、集計にはSQL側のGROUP BY等を推奨。
 
-- ページ取得/page(db, sql, params, 件数, オフセット) と 詳細ページ/page_info(...) は SELECT の取得範囲をDB側で制限する。件数は1〜10000、オフセットは0始まり。末尾にセミコロンを付けない。一意なORDER BYを指定すること。巨大な表では WHERE id > ? ORDER BY id とオフセット0で前回最後のIDから読み進める。複数ページで一貫した結果が必要なら適切な分離レベルのトランザクションを使用する。
+- ページ取得/page(db, sql, params, 件数, オフセット) と 詳細ページ/page_info(...) は SELECT の取得範囲をDB側で制限する。件数は1〜10000、オフセットは0始まり。末尾にセミコロンを付けない。一意なORDER BYを指定すること。巨大な表では WHERE id > $1 ORDER BY id とオフセット0で前回最後のIDから読み進める。複数ページで一貫した結果が必要なら適切な分離レベルのトランザクションを使用する。
 - 通常のqueryは件数制限なし。pageも1行のサイズは制限しない。SQLはアプリケーションで管理し、外部の値は必ずパラメータに渡す。
 
 - 開始/begin(db)、確定/commit(db)、取消/rollback(db) は成功時に真。二重開始・未開始での確定は失敗。PostgreSQLでSQLエラーが起きたら必ず取消してから再使用する。
@@ -27,19 +27,7 @@ macOS: libpq (pg_config)。依存ライブラリは実行時も必要です。
 - 一括実行/execute_many(db, sql, 行配列) は1回準備した文を再利用。INSERT/UPDATE/DELETEのみ、RETURNINGなし。成功時は合計更新件数。途中失敗時は全件取消を試み、エラーに行番号を付ける。既存トランザクション内では拒否。通信切断で確定の成否が不明な場合、再送前にDBを確認する。
 - 待機時間/timeout(db, ミリ秒) は0〜3600000。SQLiteはロック待機（初期3000、0で待機なし）、PostgreSQLはstatement_timeout（0で無制限）。接続時の上限は接続文字列で connect_timeout=5 のように秒単位で指定。
 - バイナリはパラメータ1個を0〜255の整数配列にする。例：[[0,128,255]]。SQLiteはBLOBで保存し取得時は "0080ff"。PostgreSQLは $1::bytea として渡し、出力はサーバーのbytea_output設定に従う。桁数の多い数値や金額は文字列で渡す。
-- SQLite専用：読取専用/open_readonly(path)、最終ID/last_id(db)、バックアップ/backup(db, 新規パス)。バックアップは明示トランザクション外で実行。mainのみ、同じフォルダでハードリンクが使える場合に限る。既存ファイルは上書きしない。
-
-```jp
-取り込む "./hajimu_sqlite.hjp" として DB
-変数 d = DB["開く"](":memory:")
-DB["実行"](d, "CREATE TABLE sales (product TEXT, price INTEGER)", [])
-表示(DB["一括実行"](d, "INSERT INTO sales VALUES (?, ?)", [["茶", 120], ["水", 90]]))
-変数 集計結果 = DB["詳細実行"](d, "SELECT sum(price) AS total FROM sales", [])
-表示(集計結果[1][0][0])
-DB["閉じる"](d)
-```
-
-PostgreSQLでは接続先とプレースホルダーを変更する。認証情報はソースに書かずlibpqの設定を使う。
+- ページ取得とCSV出力はPostgreSQLが解釈する単一SELECTを受け付けます。文字列中のセミコロンや `SELECT(1)` は利用できます。複数のSQL文を一度に実行することはできません。
 
 ```jp
 取り込む "./hajimu_postgres.hjp" として DB

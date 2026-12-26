@@ -61,6 +61,20 @@ print(P["close"](d))
 """
     expected = ["100000"] + [str(i+j) for i in range(0,100000,1000) for j in (1,1000)] * rounds + ["100000","真","真"]
 
+if package=="postgres":
+    code += """
+var review = P["connect"]("connect_timeout=5")
+var tab = P["page_info"](review, "SELECT($1::text || ';') AS label", ["日本語"], 1, 0)
+print(tab[1][0][0])
+print(P["export_csv"](review, "SELECT($$A;B$$::text) AS label", [], "quoted.csv"))
+P["page"](review, "SELECT 1; SELECT 2", [], 10, 0)
+print(P["last_error"]() != "")
+P["export_csv"](review, "SELECT 1; SELECT 2", [], "invalid.csv")
+print(P["last_error"]() != "")
+print(P["query"](review, "SELECT 42", [])[0][0])
+print(P["close"](review))
+"""
+    expected += ["日本語;","1","真","真","42","真"]
 if package=="sqlite":
     code += """
 var src = P["open"]("test.db")
@@ -118,4 +132,8 @@ with tempfile.TemporaryDirectory() as tmp:
             assert next(rows)==["id"]
             assert all(next(rows)==[str(i)] for i in range(1,100001))
             assert next(rows,None) is None
+    if package=="postgres":
+        assert not (pathlib.Path(tmp)/"invalid.csv").exists()
+        with (pathlib.Path(tmp)/"quoted.csv").open(newline="",encoding="utf-8") as fh:
+            assert list(csv.reader(fh))==[["label"],["A;B"]]
     print(package,rounds,"rounds",round(time.monotonic()-start,2),"sec")

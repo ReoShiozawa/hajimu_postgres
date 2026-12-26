@@ -73,7 +73,12 @@ static Value cell(PGresult* r,int i,int j,bool typed){
 template<bool info> static Value query(int argc,Args a){
     auto db=dbs.get(a[0]).get();
     Params params(a[2]);
-    auto r=PQexecParams(db,querySql(argc,a).c_str(),params.values.size(),nullptr,params.values.data(),nullptr,nullptr,0);
+    string sql=querySql(argc,a);
+    // Validate the unwrapped input as ONE PostgreSQL statement before nesting
+    // it for pagination. The server understands quotes, comments, and dollar
+    // strings; raw character searches cannot distinguish data from SQL.
+    if(argc==5) checked(db,PQprepare(db,"",str(a[1]).c_str(),int(params.values.size()),nullptr));
+    auto r=PQexecParams(db,sql.c_str(),params.values.size(),nullptr,params.values.data(),nullptr,nullptr,0);
     check(r,PQerrorMessage(db));
     auto status=PQresultStatus(r);
     if(status==PGRES_COPY_IN || status==PGRES_COPY_OUT || status==PGRES_COPY_BOTH){
