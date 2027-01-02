@@ -107,3 +107,30 @@ make test HAJIMU=/path/to/nihongo
 [MIT License](LICENSE) © 2026 Reo Shiozawa。
 [第三者の権利表示と再配布条件](THIRD_PARTY_NOTICES.txt)も参照してください。
 
+
+### 将来の共有リビジョンの安全な更新（任意のローカル検証）
+
+共有・認証をアプリに強制する機能ではありません。ローカル版は引き続きSQLiteなどを使えます。
+PostgreSQLを利用する場合も、アプリ自身が信頼済みの主体をDBの権限へ適切に対応させ、
+利用者ごとの行アクセス制御、変更権限、競合処理を別途設計する必要があります。
+
+更新条件には文書IDと読み取ったリビジョンの両方を含めます。例：
+UPDATE docs SET rev=rev+1, body=$1 WHERE id=$2 AND rev=$3::bigint。
+詳細実行 の戻り値の変更行数が1なら想定した更新、0なら競合または権限上の不可視などです。
+0行はSQLエラーではないため、アプリが他の未確定変更も含めて取消する必要があります。
+巨大な整数リビジョンは文字列のまま扱い、パラメータとして渡します。
+SELECTやページ取得の構文チェックは権限検査ではありません。SQLは信頼済みアプリが固定し、
+データはパラメータで渡します。
+
+次の明示的なテストは、すでにローカルにインストールされたPostgreSQL
+（initdb、pg_ctl、psql）を使う場合にのみ実行できます。
+
+    make all
+    python3 tests/local_revision_contract.py /path/to/nihongo
+    # 既存回帰・10万行のストレス試験も同じ隔離クラスタ内で実行:
+    python3 tests/local_revision_contract.py /path/to/nihongo --existing-regressions
+
+専用一時クラスタのUnixソケットのみ使用し、TCP接続・既存DB・既存PG環境変数・本番アカウントは利用しません。
+合成ロールによる行/列権限、64bit精度、パラメータ付き更新、他接続からの未確定データ不可視、
+古いリビジョンの拒否、保存点、プール返却時のロール初期化を実際のDBで検証します。
+このテストはネットワーク協働や本番PDM認可の完成を示すものではありません。
